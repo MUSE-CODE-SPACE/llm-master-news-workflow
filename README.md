@@ -29,6 +29,6 @@ fetched 5  →  new (after dedup) 5
 | 2 classify | `newsflow/classify.py` | LLM → JSON (category enum + summary), **validated** |
 | 3 deliver | `newsflow/output.py` | Slack webhook, else console |
 | 4 dedup | `newsflow/db.py` | SQLite — idempotent (don't resend) |
-| cron | `.github/workflows/daily.yml` | daily 08:00 KST |
+| cron | `deploy/daily.yml.example` | copy to `.github/workflows/` to enable / 활성화하려면 복사 |
 
 `PROVIDER=openai|anthropic|ollama`. License MIT (educational / 교육용).

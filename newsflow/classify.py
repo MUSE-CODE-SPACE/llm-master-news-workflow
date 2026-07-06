@@ -12,13 +12,39 @@ def _llm():
     global _client
     if _client is not None:
         return _client
-    from openai import OpenAI
+    if settings.provider == "anthropic":
+        from anthropic import Anthropic
 
-    if settings.provider == "ollama":
-        _client = OpenAI(base_url=settings.ollama_base_url, api_key="ollama")
+        _client = ("anthropic", Anthropic(api_key=settings.anthropic_api_key))
     else:
-        _client = OpenAI(api_key=settings.openai_api_key)
+        # openai or ollama (both speak the OpenAI Chat API) / openai·ollama는 같은 API
+        from openai import OpenAI
+
+        if settings.provider == "ollama":
+            _client = ("openai", OpenAI(base_url=settings.ollama_base_url, api_key="ollama"))
+        else:
+            _client = ("openai", OpenAI(api_key=settings.openai_api_key))
     return _client
+
+
+def _complete_json(prompt: str) -> str:
+    """Return raw JSON text. One function, three providers. / 한 함수, 세 벤더."""
+    kind, client = _llm()
+    if kind == "anthropic":
+        # Prefill "{" to force a JSON object (Claude Haiku supports prefill).
+        # "{"를 미리 채워 JSON 객체를 강제 (Claude Haiku는 prefill 지원).
+        r = client.messages.create(
+            model=settings.llm_model, max_tokens=256,
+            messages=[{"role": "user", "content": prompt},
+                      {"role": "assistant", "content": "{"}],
+        )
+        return "{" + r.content[0].text
+    r = client.chat.completions.create(
+        model=settings.llm_model,
+        messages=[{"role": "user", "content": prompt}],
+        response_format={"type": "json_object"},
+    )
+    return r.choices[0].message.content
 
 
 def classify_one(item: dict) -> dict:
@@ -26,12 +52,12 @@ def classify_one(item: dict) -> dict:
         f"Headline: {item['title']}\n"
         f"Reply JSON: {{\"category\": one of {CATEGORIES}, \"summary\": one short sentence}}."
     )
-    r = _llm().chat.completions.create(
-        model=settings.llm_model,
-        messages=[{"role": "user", "content": prompt}],
-        response_format={"type": "json_object"},
-    )
-    data = json.loads(r.choices[0].message.content)
+    raw = _complete_json(prompt)
+    try:
+        start, end = raw.index("{"), raw.rindex("}") + 1
+        data = json.loads(raw[start:end])
+    except (ValueError, json.JSONDecodeError):
+        data = {}
     cat = data.get("category", "Other")
     if cat not in CATEGORIES:           # validate — LLMs invent categories / 검증
         cat = "Other"
